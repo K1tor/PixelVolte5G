@@ -76,4 +76,10 @@ object Prefs {
     const val LAST_CLEANUP_OK = "last_cleanup_ok"
     const val LAST_APPLY_CLEAR = "last_apply_clear"
     const val LAST_APPLY_ERROR = "last_apply_error"
+
+    // ---- 环境感知：上次成功应用时的系统指纹与恢复提示节流 ----
+    /** 上次成功应用时的系统构建号；与当前不同说明经历了 OTA，需要重新应用 */
+    const val LAST_APPLIED_SYSTEM = "last_applied_system"
+    /** 上次弹出恢复引导的时间，避免每次回到前台都打扰 */
+    const val RECOVERY_PROMPTED_AT = "recovery_prompted_at"
 }

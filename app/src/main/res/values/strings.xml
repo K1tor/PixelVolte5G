@@ -12,6 +12,8 @@
     <string name="section_advanced">高级功能</string>
     <string name="section_advanced_desc">跨 SIM、补充业务等较少使用的选项</string>
     <string name="tips_title">使用说明</string>
+    <string name="btn_help">使用说明</string>
+    <string name="help_ims_note">每张 SIM 的「配置已应用」表示覆写已通过回读校验；是否真正完成 IMS 注册，请到 设置 → 网络和互联网 → SIM 卡 → 运营商 查看系统的 IMS 注册状态。</string>
     <string name="applying">正在应用…</string>
     <string name="applying_hint">正在通过 Instrumentation 写入运营商配置，请稍候…</string>
 
@@ -24,6 +26,8 @@
     <string name="cancel">取消</string>
     <string name="later">稍后</string>
     <string name="ok">好</string>
+    <string name="apply_done_short">配置已写入，可开关一次飞行模式使其生效</string>
+    <string name="apply_cleared_short">已恢复默认配置</string>
 
     <!-- 设备 -->
     <string name="unsupported_no_telephony">此设备没有蜂窝网络模块，本工具无法使用</string>
@@ -85,6 +89,8 @@
     <string name="all_sims">全部 SIM</string>
     <string name="all_sims_desc">应用到所有已插卡的卡槽</string>
     <string name="select_sim">应用到哪张 SIM？</string>
+    <string name="sim_slot_config_note">SIM %1$d 的独立配置</string>
+    <string name="sim_slot_shared">与「全部 SIM」共用一套配置</string>
 
     <!-- Shizuku 状态 -->
     <string name="shizuku_not_running">未运行</string>
@@ -117,6 +123,7 @@
 
     <!-- 最近一次结果 -->
     <string name="last_apply_none">尚未应用配置</string>
+    <string name="last_apply_summary_fmt">上次：%1$d/%2$d 张 SIM</string>
     <string name="last_apply_ok_fmt">上次应用：%1$s · %2$d/%3$d 张 SIM</string>
     <string name="last_apply_fail_fmt">上次应用失败：%1$s</string>
     <string name="last_apply_cleared_fmt">上次操作：恢复默认 · %1$s</string>
@@ -146,6 +153,21 @@
     <string name="update_dialog_later">稍后</string>
     <string name="update_dialog_download">下载更新</string>
     <string name="update_dialog_open_release">在浏览器中打开</string>
+
+    <!-- 环境感知与恢复引导 -->
+    <string name="recovery_title">需要重新应用配置</string>
+    <string name="recovery_shizuku_not_running">Shizuku 服务没有运行，之前写入的配置已经失效。启动 Shizuku 后重新应用即可恢复。</string>
+    <string name="recovery_shizuku_not_granted">Shizuku 授权已失效（常见于系统更新后）。重新授权，然后应用一次配置。</string>
+    <string name="recovery_system_updated">系统已更新。运营商配置覆写多为非持久化，更新后会丢失，建议重新应用一次。</string>
+    <string name="recovery_reapply">当前配置还没有写入这张 SIM，点“应用配置”即可。</string>
+    <string name="recovery_apply_now">立即应用</string>
+    <string name="recovery_open_shizuku">打开 Shizuku</string>
+
+    <!-- 快捷设置磁贴 -->
+    <string name="tile_reapply_label">应用 VoLTE/5G 配置</string>
+    <string name="tile_reapply_busy">正在应用…</string>
+    <string name="tile_nr_label_fmt">5G：%1$s</string>
+    <string name="tile_nr_default_label">5G 组网模式</string>
 
     <!-- 说明 -->
     <string name="tips">

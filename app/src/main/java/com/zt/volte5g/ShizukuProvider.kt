@@ -159,20 +159,36 @@ class ShizukuProvider : rikka.shizuku.ShizukuProvider() {
             }
         }
 
-        /** 版本指纹：配置是否需要重新写入（false = 已是当前版本写入的） */
+        /**
+         * 配置指纹：是否需要重新写入（false = 当前作用范围的配置都已写入且未过期）。
+         *
+         * v1.4 起不只看应用版本号，还比较“期望配置的指纹”：
+         * 用户改了开关、换了组网模式时版本号不变，旧实现会误判为“已应用”，
+         * Shizuku 重连后也不会把新配置补写进去。
+         */
         fun needOverride(context: Context): Boolean {
             return try {
                 val cm = context.getSystemService(CarrierConfigManager::class.java) ?: return true
                 val sm = context.getSystemService(SubscriptionManager::class.java) ?: return true
                 val list = sm.getActiveSubscriptionInfoList()
                 if (list.isNullOrEmpty()) return true
-                for (sub in list) {
-                    val bundle = cm.getConfigForSubId(sub.subscriptionId)
+                val prefs = getPrefs(context)
+                val subscriptions = list.map { it.simSlotIndex to it.subscriptionId }
+                val targets = TargetResolver.resolve(SimConfigStore.scopeOf(prefs), subscriptions)
+                    ?: return true // 所选卡槽没有卡：不该静默重写别的卡
+                for (subId in targets) {
+                    val bundle = cm.getConfigForSubId(subId)
                     if (bundle == null || bundle.getInt(Keys.KEY_CONFIG_VERSION, 0) != BuildConfig.VERSION_CODE) {
                         return true
                     }
+                    val slotScope = subscriptions.firstOrNull { it.second == subId }
+                        ?.first?.let { SimConfigStore.load(prefs, it + 1) }
+                        ?: SimConfigStore.load(prefs, SimConfigStore.SCOPE_ALL)
+                    if (SimConfigStore.appliedDigest(prefs, subId) != slotScope.digest()) {
+                        return true
+                    }
                 }
-                Log.i(TAG, "配置已是当前版本写入，无需重写")
+                Log.i(TAG, "配置已是当前指纹，无需重写")
                 false
             } catch (e: SecurityException) {
                 true

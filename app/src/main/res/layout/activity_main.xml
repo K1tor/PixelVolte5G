@@ -24,13 +24,31 @@
             android:textAppearance="?attr/textAppearanceHeadlineSmall"
             android:textStyle="bold" />
 
-        <TextView
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:text="@string/subtitle"
-            android:textAppearance="?attr/textAppearanceBodySmall"
-            android:textColor="?android:attr/textColorSecondary" />
+            android:baselineAligned="false"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:layout_weight="1"
+                android:text="@string/subtitle"
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:textColor="?android:attr/textColorSecondary" />
+
+            <!-- 使用说明从主屏移到弹窗：主屏只保留状态与操作 -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_help"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="@string/btn_help" />
+        </LinearLayout>
     </LinearLayout>
 
     <!-- 内容区 -->
@@ -66,34 +84,66 @@
                         android:text="@string/status_card_title"
                         android:textAppearance="@style/TextAppearance.Volte5G.Section" />
 
-                    <com.google.android.material.chip.ChipGroup
+                    <!-- 2x2 状态网格：保留文字说明，状态点只作辅助，不靠颜色单独表达 -->
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        app:chipSpacingHorizontal="8dp"
-                        app:chipSpacingVertical="4dp">
+                        android:baselineAligned="false"
+                        android:orientation="horizontal">
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_shizuku"
                             style="@style/Widget.Volte5G.StatusChip"
-                            android:layout_width="wrap_content"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            app:chipIcon="@drawable/ic_status_dot"
+                            app:chipIconVisible="true"
                             tools:text="Shizuku：已就绪" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_config"
                             style="@style/Widget.Volte5G.StatusChip"
-                            android:layout_width="wrap_content"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:layout_weight="1"
+                            app:chipIcon="@drawable/ic_status_dot"
+                            app:chipIconVisible="true"
                             tools:text="配置：已应用" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:baselineAligned="false"
+                        android:orientation="horizontal">
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_persistent"
                             style="@style/Widget.Volte5G.StatusChip"
-                            android:layout_width="wrap_content"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            app:chipIcon="@drawable/ic_status_dot"
+                            app:chipIconVisible="true"
                             tools:text="持久化：支持" />
-                    </com.google.android.material.chip.ChipGroup>
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chip_last_apply"
+                            style="@style/Widget.Volte5G.StatusChip"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:layout_weight="1"
+                            app:chipIcon="@drawable/ic_status_dot"
+                            app:chipIconVisible="true"
+                            tools:text="上次：2/2 张" />
+                    </LinearLayout>
 
                     <!-- 上一次应用的真实结果 -->
                     <TextView
@@ -175,15 +225,6 @@
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?android:attr/textColorSecondary"
                         tools:text="系统构建：CP4A.261105.040.A1" />
-
-                    <TextView
-                        android:id="@+id/tv_security_patch"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?android:attr/textColorSecondary"
-                        tools:text="安全补丁：2026-11-05" />
 
                     <TextView
                         android:id="@+id/tv_delegate"
@@ -322,7 +363,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:lineSpacingExtra="2dp"
-                        android:maxLines="6"
+                        android:maxLines="4"
                         android:ellipsize="end"
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?android:attr/textColorSecondary"
@@ -376,9 +417,19 @@
                         android:id="@+id/row_volte"
                         layout="@layout/row_switch" />
 
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="?attr/colorOutlineVariant" />
+
                     <include
                         android:id="@+id/row_vonr"
                         layout="@layout/row_switch" />
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="?attr/colorOutlineVariant" />
 
                     <include
                         android:id="@+id/row_vt"
@@ -407,9 +458,19 @@
                         android:id="@+id/row_5g"
                         layout="@layout/row_switch" />
 
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="?attr/colorOutlineVariant" />
+
                     <include
                         android:id="@+id/row_nr_mode"
                         layout="@layout/row_choice" />
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="?attr/colorOutlineVariant" />
 
                     <include
                         android:id="@+id/row_vowifi"
@@ -496,32 +557,6 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 说明 -->
-            <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/tips_title"
-                        android:textAppearance="@style/TextAppearance.Volte5G.Section" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:lineSpacingExtra="3dp"
-                        android:text="@string/tips"
-                        android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?android:attr/textColorSecondary" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 

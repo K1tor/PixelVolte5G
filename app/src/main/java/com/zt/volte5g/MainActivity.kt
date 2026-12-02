@@ -17,6 +17,8 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
@@ -51,6 +53,8 @@ class MainActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private var applyStartedAt = 0L
     private var applying = false
+    /** 渲染开关时屏蔽监听器，避免把值回写到别的 SIM 的配置 */
+    private var rendering = false
 
     private lateinit var update: UpdateController
     private var pendingRelease: Updater.Release? = null
@@ -73,6 +77,7 @@ class MainActivity : AppCompatActivity() {
         prefs = getSharedPreferences(Prefs.NAME, MODE_PRIVATE)
         profile = DeviceSupport.detect(this)
 
+        applySystemBarInsets()
         bindRows()
         requestReadPhoneStateIfNeeded()
         bindDeviceCard()
@@ -90,6 +95,15 @@ class MainActivity : AppCompatActivity() {
         updateStatusInfo()
     }
 
+    /** 透明系统栏下必须自行避让，否则顶栏会被状态栏压住、底部按钮会贴到手势条 */
+    private fun applySystemBarInsets() {
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.setPadding(0, bars.top, 0, bars.bottom)
+            insets
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         updateShizukuStatus()
@@ -99,6 +113,7 @@ class MainActivity : AppCompatActivity() {
         if (applying) pollApplyResult()
         // 从“安装未知应用”授权页返回时，自动继续安装
         update.installIfPermitted()
+        maybeShowRecovery()
     }
 
     override fun onDestroy() {
@@ -198,10 +213,14 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.update_current_fmt, BuildConfig.VERSION_NAME)
 
         binding.btnCheckUpdate.setOnClickListener { update.check() }
+        // 只在这里装一次监听器，所有状态只改 tag/文案。
+        // 旧实现在 Downloading/Downloaded/Failed 里替换监听器，
+        // 回到 Available 时只清 tag 却没有恢复监听器，按钮会继续执行上一次的动作。
         binding.btnUpdateAction.setOnClickListener {
-            val hasDownload = binding.btnUpdateAction.tag == TAG_ACTION_INSTALL
-            when {
-                hasDownload -> update.install()
+            when (binding.btnUpdateAction.tag) {
+                TAG_ACTION_INSTALL -> update.install()
+                TAG_ACTION_CANCEL -> update.cancelDownload()
+                TAG_ACTION_DOWNLOAD -> update.download()
                 else -> pendingRelease?.let { showUpdateDialog(it) } ?: update.check()
             }
         }
@@ -269,9 +288,9 @@ class MainActivity : AppCompatActivity() {
                 b.progressDownload.isVisible = false
                 b.btnCheckUpdate.isEnabled = true
                 b.btnUpdateAction.isVisible = true
-                b.btnUpdateAction.tag = null
+                b.btnUpdateAction.tag = TAG_ACTION_DOWNLOAD
                 b.btnUpdateAction.setText(R.string.btn_download_update)
-                val notes = MarkdownLite.toPlain(state.release.notes, maxLines = 6)
+                val notes = MarkdownLite.toPlain(state.release.notes, maxLines = 8)
                 b.tvUpdateNotes.isVisible = notes.isNotBlank()
                 b.tvUpdateNotes.text = notes
                 // 静默检查发现新版本时，主动弹一次
@@ -289,9 +308,8 @@ class MainActivity : AppCompatActivity() {
                 b.progressDownload.setProgressCompat(state.percent, true)
                 b.btnCheckUpdate.isEnabled = false
                 b.btnUpdateAction.isVisible = true
-                b.btnUpdateAction.tag = null
+                b.btnUpdateAction.tag = TAG_ACTION_CANCEL
                 b.btnUpdateAction.setText(R.string.btn_cancel_download)
-                b.btnUpdateAction.setOnClickListener { update.cancelDownload() }
             }
 
             is UpdateController.State.Downloaded -> {
@@ -301,8 +319,6 @@ class MainActivity : AppCompatActivity() {
                 b.btnUpdateAction.isVisible = true
                 b.btnUpdateAction.tag = TAG_ACTION_INSTALL
                 b.btnUpdateAction.setText(R.string.btn_install_update)
-                // 恢复默认的点击行为（下载态被改成了“取消”）
-                b.btnUpdateAction.setOnClickListener { update.install() }
             }
 
             is UpdateController.State.NeedsPermission -> {
@@ -320,9 +336,8 @@ class MainActivity : AppCompatActivity() {
                 val retryDownload = state.release != null && update.latest != null
                 b.btnUpdateAction.isVisible = retryDownload
                 if (retryDownload) {
-                    b.btnUpdateAction.tag = null
+                    b.btnUpdateAction.tag = TAG_ACTION_DOWNLOAD
                     b.btnUpdateAction.setText(R.string.btn_download_update)
-                    b.btnUpdateAction.setOnClickListener { update.download() }
                 }
             }
         }
@@ -359,14 +374,11 @@ class MainActivity : AppCompatActivity() {
         )
 
         val sys = SystemCompat.describe(this)
-        binding.tvBuildId.text = getString(
-            R.string.build_id_fmt,
-            sys.buildId.ifBlank { getString(R.string.build_unknown) }
-        )
-        binding.tvSecurityPatch.text = getString(
-            R.string.security_patch_fmt,
-            sys.securityPatch.ifBlank { getString(R.string.unknown) }
-        )
+        // 构建号与安全补丁合并成一行：设备卡片更紧凑，信息不丢
+        val buildId = sys.buildId.ifBlank { getString(R.string.build_unknown) }
+        val patch = sys.securityPatch.ifBlank { getString(R.string.unknown) }
+        binding.tvBuildId.text = getString(R.string.build_id_fmt, buildId) + " · " +
+            getString(R.string.security_patch_fmt, patch)
         binding.tvDelegate.text = getString(R.string.delegate_fmt, sys.delegateVariant.label)
         binding.tvCompatNote.text = sys.note
 
@@ -414,30 +426,52 @@ class MainActivity : AppCompatActivity() {
     // 开关
     // ---------------------------------------------------------------------
 
+    /**
+     * 把“当前作用范围”的配置渲染到界面。
+     *
+     * v1.4 起每张 SIM 各存一份配置；渲染期间用 [rendering] 屏蔽监听器，
+     * 否则切换 SIM 时会把上一张卡的值回写到新卡的配置里。
+     */
     private fun loadSwitches() {
-        rowVolte.isChecked = prefs.getBoolean(Prefs.VOLTE, true)
-        rowVonr.isChecked = prefs.getBoolean(Prefs.VONR, true) && profile.hasVoNR
-        row5g.isChecked = prefs.getBoolean(Prefs.NR5G, true) && profile.has5G
-        rowVowifi.isChecked = prefs.getBoolean(Prefs.VOWIFI, true)
-        rowVt.isChecked = prefs.getBoolean(Prefs.VT, true)
-        rowCrossSim.isChecked = prefs.getBoolean(Prefs.CROSS_SIM, true)
-        rowUt.isChecked = prefs.getBoolean(Prefs.UT, true)
+        rendering = true
+        val config = SimConfigStore.load(prefs, SimConfigStore.scopeOf(prefs))
+        rowVolte.isChecked = config.volte
+        rowVonr.isChecked = config.vonr && profile.hasVoNR
+        row5g.isChecked = config.nr5g && profile.has5G
+        rowVowifi.isChecked = config.vowifi
+        rowVt.isChecked = config.vt
+        rowCrossSim.isChecked = config.crossSim
+        rowUt.isChecked = config.ut
+        rendering = false
         updateNrModeRowVisibility()
     }
 
     private fun bindListeners() {
         listOf(
-            rowVolte to Prefs.VOLTE,
-            rowVonr to Prefs.VONR,
-            row5g to Prefs.NR5G,
-            rowVowifi to Prefs.VOWIFI,
-            rowVt to Prefs.VT,
-            rowCrossSim to Prefs.CROSS_SIM,
-            rowUt to Prefs.UT,
-        ).forEach { (sw, key) ->
+            rowVolte to 0,
+            rowVonr to 1,
+            row5g to 2,
+            rowVowifi to 3,
+            rowVt to 4,
+            rowCrossSim to 5,
+            rowUt to 6,
+        ).forEach { (sw, index) ->
             sw.setOnCheckedChangeListener { _, checked ->
-                prefs.edit().putBoolean(key, checked).apply()
+                if (rendering) return@setOnCheckedChangeListener
+                val scope = SimConfigStore.scopeOf(prefs)
+                val config = SimConfigStore.load(prefs, scope)
+                val updated = when (index) {
+                    0 -> config.copy(volte = checked)
+                    1 -> config.copy(vonr = checked)
+                    2 -> config.copy(nr5g = checked)
+                    3 -> config.copy(vowifi = checked)
+                    4 -> config.copy(vt = checked)
+                    5 -> config.copy(crossSim = checked)
+                    else -> config.copy(ut = checked)
+                }
+                SimConfigStore.save(prefs, scope, updated)
                 if (sw === row5g) updateNrModeRowVisibility()
+                refreshConfigStatus()
             }
         }
 
@@ -452,6 +486,67 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, R.string.btn_refresh_status, Toast.LENGTH_SHORT).show()
         }
         binding.btnClear.setOnClickListener { confirmClear() }
+        binding.btnHelp.setOnClickListener { showHelp() }
+    }
+
+    /** 使用说明不再占据主屏，改为按需弹出 */
+    private fun showHelp() {
+        val message = getString(R.string.tips) + "\n\n" + getString(R.string.help_ims_note)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.tips_title)
+            .setMessage(message)
+            .setPositiveButton(R.string.ok, null)
+            .setNeutralButton(R.string.goto_network_settings) { _, _ ->
+                runCatching { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
+            }
+            .show()
+    }
+
+    /** 状态摘要胶囊：与详细回执同步，避免两处说法不一致 */
+    private fun refreshConfigStatus() {
+        val at = prefs.getLong(Prefs.LAST_APPLY_AT, 0L)
+        val ok = prefs.getBoolean(Prefs.LAST_APPLY_OK, false)
+        val succeeded = prefs.getInt(Prefs.LAST_APPLY_SUCCEEDED, 0)
+        val total = prefs.getInt(Prefs.LAST_APPLY_TOTAL, 0)
+        val scope = SimConfigStore.scopeOf(prefs)
+        val subs = activeSimInfosForSlots()
+        // “全部 SIM”时逐卡检查各自的配置指纹，避免只用一个 tick 掩盖某张卡没写进去
+        val targets = TargetResolver.resolve(scope, subs)
+        val appliedByDigest = targets?.let { ids ->
+            ids.isNotEmpty() && ids.all { subId ->
+                val cfg = subs.firstOrNull { it.second == subId }
+                    ?.first?.let { SimConfigStore.load(prefs, it + 1) }
+                    ?: SimConfigStore.load(prefs, SimConfigStore.SCOPE_ALL)
+                SimConfigStore.appliedDigest(prefs, subId) == cfg.digest()
+            }
+        }
+        val (text, tone) = when {
+            at <= 0L -> getString(R.string.last_apply_none) to Tone.IDLE
+            appliedByDigest == false -> getString(R.string.config_status_fmt, getString(R.string.not_applied)) to Tone.WARN
+            ok -> getString(R.string.last_apply_summary_fmt, succeeded, total) to Tone.OK
+            else -> getString(R.string.last_apply_fail_fmt, getString(R.string.unknown)) to Tone.ERROR
+        }
+        binding.chipLastApply.text = text
+        paintChip(binding.chipLastApply, tone)
+    }
+
+    /** (物理卡槽序号, subId)；读不到时返回空列表，由 TargetResolver 决定是否需要报错 */
+    private fun activeSimInfosForSlots(): List<Pair<Int, Int>> = runCatching {
+        getSystemService(SubscriptionManager::class.java)
+            ?.activeSubscriptionInfoList
+            ?.map { it.simSlotIndex to it.subscriptionId }
+            ?: emptyList()
+    }.getOrDefault(emptyList())
+
+    /** 底部主操作按钮上方的即时反馈；actionLabel 为空时不显示动作按钮 */
+    private fun showSnack(text: String, action: (() -> Unit)? = null) {
+        val snackbar = com.google.android.material.snackbar.Snackbar.make(
+            binding.root, text, com.google.android.material.snackbar.Snackbar.LENGTH_LONG
+        ).setAnchorView(binding.btnApply)
+        if (action != null) {
+            snackbar.setAction(R.string.goto_network_settings) { action() }
+        }
+        snackbar.show()
     }
 
     private fun updateNrModeRowVisibility() {
@@ -459,7 +554,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateNrModeRowLabel() {
-        binding.rowNrMode.tvValue.text = when (prefs.getInt(Prefs.NR_MODE, Prefs.NR_MODE_BOTH)) {
+        val scope = SimConfigStore.scopeOf(prefs)
+        binding.rowNrMode.tvValue.text = when (SimConfigStore.load(prefs, scope).nrMode) {
             Prefs.NR_MODE_SA -> getString(R.string.nr_mode_sa)
             Prefs.NR_MODE_NSA -> getString(R.string.nr_mode_nsa)
             else -> getString(R.string.nr_mode_both)
@@ -472,7 +568,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateSimRows() {
         binding.rowSim.tvValue.text = currentSimLabel()
-        binding.rowSim.tvDesc.text = getString(R.string.sim_target_fmt, currentSimLabel())
+        // 说明当前作用范围是“该卡独立配置”还是“与全部 SIM 共用”
+        val scope = SimConfigStore.scopeOf(prefs)
+        binding.rowSim.tvDesc.text = when {
+            scope == SimConfigStore.SCOPE_ALL -> getString(R.string.sim_target_fmt, currentSimLabel())
+            SimConfigStore.hasSlotConfig(prefs, scope) -> getString(R.string.sim_slot_config_note, scope)
+            else -> getString(R.string.sim_slot_shared)
+        }
         updateNrModeRowLabel()
     }
 
@@ -538,7 +640,10 @@ class MainActivity : AppCompatActivity() {
             .setTitle(R.string.select_sim)
             .setSingleChoiceItems(adapter, checked) { dialog, which ->
                 prefs.edit().putInt(Prefs.KEY_SELECTED_SUB, items[which].value).apply()
+                // 换成另一张卡的作用范围后，必须把该卡自己的配置读回来
+                loadSwitches()
                 updateSimRows()
+                refreshConfigStatus()
                 dialog.dismiss()
             }
             .setNegativeButton(R.string.cancel, null)
@@ -546,7 +651,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showNrModeSelection() {
-        val current = prefs.getInt(Prefs.NR_MODE, Prefs.NR_MODE_BOTH)
+        val scope = SimConfigStore.scopeOf(prefs)
+        val current = SimConfigStore.load(prefs, scope).nrMode
         val items = listOf(
             ChoiceItem(
                 getString(R.string.nr_mode_both),
@@ -570,8 +676,11 @@ class MainActivity : AppCompatActivity() {
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.nr_mode_dialog_title)
             .setSingleChoiceItems(adapter, checked) { dialog, which ->
-                prefs.edit().putInt(Prefs.NR_MODE, items[which].value).apply()
+                val scopeNow = SimConfigStore.scopeOf(prefs)
+                val config = SimConfigStore.load(prefs, scopeNow)
+                SimConfigStore.save(prefs, scopeNow, config.copy(nrMode = items[which].value))
                 updateNrModeRowLabel()
+                refreshConfigStatus()
                 dialog.dismiss()
             }
             .setNegativeButton(R.string.cancel, null)
@@ -610,6 +719,45 @@ class MainActivity : AppCompatActivity() {
         runCatching { Shizuku.requestPermission(REQ_SHIZUKU) }
     }
 
+    /**
+     * 环境感知：系统更新或 Shizuku 掉线后，主动说明原因并给一键入口，
+     * 而不是让用户对着“开关还在但没生效”自己猜。同一提示 6 小时内只弹一次。
+     */
+    private fun maybeShowRecovery() {
+        val appliedSystem = prefs.getString(Prefs.LAST_APPLIED_SYSTEM, "").orEmpty()
+        val signal = RecoveryDecider.decide(
+            shizukuAlive = shizukuAlive(),
+            shizukuGranted = shizukuGranted(),
+            appliedSystem = appliedSystem,
+            currentSystem = Build.DISPLAY ?: "",
+            configStale = runCatching { ShizukuProvider.needOverride(this) }.getOrDefault(false),
+        )
+        val lastPrompted = prefs.getLong(Prefs.RECOVERY_PROMPTED_AT, 0L)
+        if (!RecoveryDecider.shouldPrompt(signal, lastPrompted, System.currentTimeMillis())) return
+
+        val messageRes = when (signal) {
+            RecoverySignal.SHIZUKU_NOT_RUNNING -> R.string.recovery_shizuku_not_running
+            RecoverySignal.SHIZUKU_NOT_GRANTED -> R.string.recovery_shizuku_not_granted
+            RecoverySignal.SYSTEM_UPDATED -> R.string.recovery_system_updated
+            RecoverySignal.REAPPLY_NEEDED -> R.string.recovery_reapply
+            RecoverySignal.NONE -> return
+        }
+        prefs.edit().putLong(Prefs.RECOVERY_PROMPTED_AT, System.currentTimeMillis()).apply()
+
+        val reuseShizuku = signal == RecoverySignal.SHIZUKU_NOT_RUNNING ||
+            signal == RecoverySignal.SHIZUKU_NOT_GRANTED
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.recovery_title)
+            .setMessage(messageRes)
+            .setPositiveButton(
+                if (reuseShizuku) R.string.recovery_open_shizuku else R.string.recovery_apply_now
+            ) { _, _ ->
+                if (reuseShizuku) openShizukuApp() else applyConfiguration(clear = false)
+            }
+            .setNegativeButton(R.string.later, null)
+            .show()
+    }
+
     private fun openShizukuApp() {
         val intent = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
         if (intent != null) {
@@ -635,6 +783,7 @@ class MainActivity : AppCompatActivity() {
         paintChip(binding.chipConfig, if (applied) Tone.OK else Tone.IDLE)
 
         updateLastApply()
+        refreshConfigStatus()
     }
 
     /** 展示上一次应用的真实回执，而不是“点了就说成功” */
@@ -767,30 +916,27 @@ class MainActivity : AppCompatActivity() {
         val persistent = prefs.getBoolean(Prefs.LAST_APPLY_PERSISTENT, false)
         val cleanupOk = prefs.getBoolean(Prefs.LAST_CLEANUP_OK, true)
 
+        // 成功/恢复默认：用 Snackbar 即时反馈，保留“打开网络设置”入口，不再多弹一个必须确认的弹窗。
+        // 部分成功、失败、无回执仍用 Dialog —— 它们需要用户停下来看清楚原因。
         if (cleared && ok) {
-            MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.apply_cleared_title)
-                .setMessage(R.string.apply_cleared_msg)
-                .setPositiveButton(R.string.ok, null)
-                .show()
+            showSnack(getString(R.string.apply_cleared_short))
             return
         }
 
         if (ok) {
+            // 记下成功应用时的系统构建号：日后 OTA 后可据此提示“覆写已丢失，请重新应用”
+            prefs.edit()
+                .putString(Prefs.LAST_APPLIED_SYSTEM, Build.DISPLAY ?: "")
+                .apply()
             val detail = getString(
                 R.string.apply_result_detail,
                 succeeded, total,
                 getString(if (persistent) R.string.apply_persistent_yes else R.string.apply_persistent_no),
                 if (cleanupOk) getString(R.string.ok) else getString(R.string.cleanup_warn)
             )
-            MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.apply_success_title)
-                .setMessage(getString(R.string.apply_success_msg) + "\n\n" + detail)
-                .setPositiveButton(R.string.goto_network_settings) { _, _ ->
-                    runCatching { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
-                }
-                .setNegativeButton(R.string.later, null)
-                .show()
+            showSnack(getString(R.string.apply_success_title) + " · " + detail) {
+                runCatching { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
+            }
         } else if (succeeded > 0) {
             MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.apply_partial_title)
@@ -827,8 +973,11 @@ class MainActivity : AppCompatActivity() {
             Tone.ERROR -> R.color.status_error to R.color.status_error_bg
             Tone.IDLE -> R.color.status_idle to R.color.status_idle_bg
         }
-        chip.setTextColor(ContextCompat.getColor(this, fg))
+        val fgColor = ColorStateList.valueOf(ContextCompat.getColor(this, fg))
+        chip.setTextColor(fgColor)
         chip.chipBackgroundColor = ColorStateList.valueOf(ContextCompat.getColor(this, bg))
+        // 状态点同步着色：圆点只是辅助，文字仍是主要信息
+        chip.chipIconTint = fgColor
     }
 
     companion object {
@@ -836,6 +985,8 @@ class MainActivity : AppCompatActivity() {
         private const val REQ_READ_PHONE_STATE = 2001
         private const val APPLY_TIMEOUT_MS = 12_000L
         private const val TAG_ACTION_INSTALL = "action_install"
+        private const val TAG_ACTION_CANCEL = "action_cancel"
+        private const val TAG_ACTION_DOWNLOAD = "action_download"
         private const val RELEASE_PAGE = "https://github.com/K1tor/PixelVolte5G/releases/latest"
     }
 }

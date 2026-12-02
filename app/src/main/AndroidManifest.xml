@@ -50,6 +50,29 @@
             android:multiprocess="false"
             tools:ignore="ExportedContentProvider" />
 
+        <!-- 快捷设置磁贴：重新应用配置 / 切换 5G 组网模式 -->
+        <service
+            android:name=".ReapplyTile"
+            android:exported="true"
+            android:icon="@drawable/ic_tile"
+            android:label="@string/tile_reapply_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".NrModeTile"
+            android:exported="true"
+            android:icon="@drawable/ic_tile"
+            android:label="@string/tile_nr_default_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <!-- 应用内更新：把 cache 里的新 APK 以 content:// 交给系统安装器 -->
         <provider
             android:name="androidx.core.content.FileProvider"

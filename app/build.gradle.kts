@@ -11,8 +11,8 @@ android {
         applicationId = "com.zt.volte5g"
         minSdk = 31
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.4"
     }
 
     buildTypes {
@@ -54,4 +54,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
+
+    // 纯逻辑单元测试（TargetResolver / 配置指纹 / NR 能力数组）
+    testImplementation("junit:junit:4.13.2")
 }

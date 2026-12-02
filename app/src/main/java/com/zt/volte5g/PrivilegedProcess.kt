@@ -176,23 +176,43 @@ class PrivilegedProcess : Instrumentation() {
         }
         val prefs = getPrefs(context)
         val clearing = prefs.getBoolean(Prefs.PENDING_CLEAR, false)
-        val slot = prefs.getInt(Prefs.KEY_SELECTED_SUB, -1)
-        val subIds = when (slot) {
-            // 按物理卡槽定位（界面上“SIM 1/2”即卡槽 1/2）；读不到订阅信息时回退列表顺序
-            1 -> subIdsForSlot(sm, 0) ?: intArrayOf(allSubIds[0])
-            2 -> subIdsForSlot(sm, 1) ?: (if (allSubIds.size >= 2) intArrayOf(allSubIds[1]) else allSubIds)
-            else -> allSubIds
+        val scope = SimConfigStore.scopeOf(prefs)
+
+        // 按物理卡槽解析目标；所选卡槽没有插卡时明确失败，
+        // 不再回退成“列表第一张”或“全部 SIM”——那会把覆写写到用户没选的那张卡上。
+        val subscriptions = subscriptionsBySlot(sm)
+        val resolved = TargetResolver.resolve(
+            scope,
+            subscriptions.ifEmpty { allSubIds.map { -1 to it } },
+        )
+        if (resolved == null) {
+            return report.copy(
+                failure = if (scope == 2) "SIM 2 卡槽当前没有 SIM 卡" else "SIM 1 卡槽当前没有 SIM 卡"
+            )
+        }
+        val subIds = resolved
+        if (subIds.isEmpty()) {
+            return report.copy(failure = "没有活动的 SIM 卡")
         }
         report = report.copy(total = subIds.size, clearing = clearing)
 
         for (subId in subIds) {
+            // 每张卡读取自己的配置（卡槽 1/2 各一份，未单独设置时沿用全局配置）
+            val slotScope = subscriptions.firstOrNull { it.second == subId }
+                ?.first?.let { SimConfigStore.load(prefs, it + 1) }
+                ?: SimConfigStore.load(prefs, SimConfigStore.SCOPE_ALL)
             val outcome = if (clearing) {
                 clearTo(cm, subId, persistentRequested, viaShell)
             } else {
-                applyTo(cm, subId, persistentRequested, viaShell)
+                applyTo(cm, subId, slotScope, persistentRequested, viaShell)
             }
             if (outcome.ok) {
                 report = report.copy(succeeded = report.succeeded + 1)
+                if (clearing) {
+                    SimConfigStore.clearApplied(prefs, subId)
+                } else {
+                    SimConfigStore.markApplied(prefs, subId, slotScope.digest(), System.currentTimeMillis())
+                }
             } else if (report.failure == null) {
                 report = report.copy(failure = outcome.error)
             }
@@ -204,16 +224,12 @@ class PrivilegedProcess : Instrumentation() {
         return report
     }
 
-    /** 按物理卡槽序号（0 起）查 subId；读不到订阅信息时返回 null 由调用方回退 */
-    private fun subIdsForSlot(sm: SubscriptionManager, slotIndex: Int): IntArray? {
+    /** (物理卡槽序号, subId) 列表；读不到时返回空列表，由调用方决定策略 */
+    private fun subscriptionsBySlot(sm: SubscriptionManager): List<Pair<Int, Int>> {
         return try {
-            sm.activeSubscriptionInfoList
-                ?.filter { it.simSlotIndex == slotIndex }
-                ?.map { it.subscriptionId }
-                ?.toIntArray()
-                ?.takeIf { it.isNotEmpty() }
+            sm.activeSubscriptionInfoList?.map { it.simSlotIndex to it.subscriptionId } ?: emptyList()
         } catch (e: Throwable) {
-            null
+            emptyList()
         }
     }
 
@@ -223,10 +239,11 @@ class PrivilegedProcess : Instrumentation() {
     private fun applyTo(
         cm: CarrierConfigManager,
         subId: Int,
+        config: SimConfig,
         persistent: Boolean,
         viaShell: ICarrierConfigLoader?,
     ): Outcome {
-        val values = buildConfigBundle().apply {
+        val values = buildConfigBundle(config).apply {
             putInt(Keys.KEY_CONFIG_VERSION, BuildConfig.VERSION_CODE)
         }
         val primary = try {
@@ -248,11 +265,17 @@ class PrivilegedProcess : Instrumentation() {
         val verified = try {
             val check = cm.getConfigForSubId(subId)
             val versionOk = check != null && check.getInt(Keys.KEY_CONFIG_VERSION, 0) == BuildConfig.VERSION_CODE
+            // 关键键值都必须真的落到该 subId 的配置里，而不是“调用没抛异常就算成功”
             val volteOk = check == null || !values.containsKey(Keys.CARRIER_VOLTE_AVAILABLE) ||
                 check.getBoolean(Keys.CARRIER_VOLTE_AVAILABLE, false) ==
                 values.getBoolean(Keys.CARRIER_VOLTE_AVAILABLE, false)
-            Logs.i("subId=$subId 回读：version=$versionOk volte=$volteOk persistent=${used.persistentUsed}")
-            versionOk && volteOk
+            val vonrOk = check == null || !values.containsKey(Keys.VONR_ENABLED) ||
+                check.getBoolean(Keys.VONR_ENABLED, false) == values.getBoolean(Keys.VONR_ENABLED, false)
+            Logs.i(
+                "subId=$subId 回读：version=$versionOk volte=$volteOk vonr=$vonrOk " +
+                    "persistent=${used.persistentUsed}"
+            )
+            versionOk && volteOk && vonrOk
         } catch (e: Throwable) {
             Logs.e("subId=$subId 回读校验异常: ${e.message}")
             false
@@ -333,15 +356,14 @@ class PrivilegedProcess : Instrumentation() {
      * v1.3 起**每个开关都写入显式值**（关闭 = false），因为 overrideConfig 是合并语义：
      * 旧实现只写入“打开”的键，关闭开关后上一次的 true 仍留在覆写里，界面看起来关了但实际没生效。
      */
-    private fun buildConfigBundle(): PersistableBundle {
-        val prefs = getPrefs(getContext())
-        val volte = prefs.getBoolean(Prefs.VOLTE, true)
-        val vowifi = prefs.getBoolean(Prefs.VOWIFI, true)
-        val vt = prefs.getBoolean(Prefs.VT, true)
-        val vonr = prefs.getBoolean(Prefs.VONR, true)
-        val crossSim = prefs.getBoolean(Prefs.CROSS_SIM, true)
-        val ut = prefs.getBoolean(Prefs.UT, true)
-        val nr5g = prefs.getBoolean(Prefs.NR5G, true)
+    private fun buildConfigBundle(config: SimConfig): PersistableBundle {
+        val volte = config.volte
+        val vowifi = config.vowifi
+        val vt = config.vt
+        val vonr = config.vonr
+        val crossSim = config.crossSim
+        val ut = config.ut
+        val nr5g = config.nr5g
 
         val bundle = PersistableBundle()
 
@@ -370,14 +392,8 @@ class PrivilegedProcess : Instrumentation() {
         bundle.putBoolean(Keys.VONR_SETTING_VISIBILITY, vonr)
 
         if (nr5g) {
-            // 按用户选择的组网模式开放 NR；默认 NSA + SA 都开放
-            val nrMode = prefs.getInt(Prefs.NR_MODE, Prefs.NR_MODE_BOTH)
-            val availabilities = when (nrMode) {
-                Prefs.NR_MODE_SA -> intArrayOf(Keys.NR_AVAILABILITY_SA)
-                Prefs.NR_MODE_NSA -> intArrayOf(Keys.NR_AVAILABILITY_NSA)
-                else -> intArrayOf(Keys.NR_AVAILABILITY_NSA, Keys.NR_AVAILABILITY_SA)
-            }
-            bundle.putIntArray(Keys.CARRIER_NR_AVAILABILITIES, availabilities)
+            // 组网模式随该卡的配置走：BOTH=[NSA,SA]、SA=[SA]、NSA=[NSA]
+            bundle.putIntArray(Keys.CARRIER_NR_AVAILABILITIES, NrAvailabilities.of(nr5g, config.nrMode))
             // 5G 信号强度显示阈值（SSRSRP，dBm），缺失时状态栏信号格可能异常
             bundle.putIntArray(Keys.NR_SSRSRP_THRESHOLDS, intArrayOf(-128, -118, -108, -98))
         } else {
