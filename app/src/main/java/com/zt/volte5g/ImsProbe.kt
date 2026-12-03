@@ -35,14 +35,32 @@ object ImsProbe {
         Thread(r, "ims-probe").apply { isDaemon = true }
     }
 
+    /**
+     * 专门给 getRegistrationState 回调用的执行器。
+     *
+     * 这是必须与上面的 executor 分开的：回调若跑在同一个单线程里，
+     * 而该线程正阻塞在 latch.await 上等待回调，就会自己等自己，必然超时。
+     * 之前「一直显示查询超时」正是这个原因。
+     */
+    private val callbackExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "ims-callback").apply { isDaemon = true }
+    }
+
+    // 同一时刻只允许一次查询：回前台会自动刷新，慢机上可能叠加
+    private val inFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+
     /** 结果回到主线程 */
     fun queryAsync(context: Context, onResult: (List<ImsStatus>) -> Unit) {
         val appContext = context.applicationContext
         val main = Handler(Looper.getMainLooper())
+        if (!inFlight.compareAndSet(false, true)) return
         executor.execute {
             val result = runCatching { queryBlocking(appContext) }
                 .getOrElse { emptyList() }
-            main.post { onResult(result) }
+            main.post {
+                inFlight.set(false)
+                onResult(result)
+            }
         }
     }
 
@@ -97,12 +115,13 @@ object ImsProbe {
             val mgr = createManager(subId)
             val latch = CountDownLatch(1)
             val holder = java.util.concurrent.atomic.AtomicInteger(-1)
-            mgr.getRegistrationState(executor) { value: Int ->
+            mgr.getRegistrationState(callbackExecutor) { value: Int ->
                 holder.set(value)
                 latch.countDown()
             }
-            val state = holder.get()
             val finished = latch.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            // 必须等回调之后再取值：提前取到的是初始值 -1，会被误判成「不支持」
+            val state = holder.get()
             if (!finished) {
                 return ImsStatus(
                     subId, slotIndex, carrier,

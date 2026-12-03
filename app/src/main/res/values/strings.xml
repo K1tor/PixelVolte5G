@@ -188,7 +188,7 @@
     <string name="ims_card_title">IMS 状态</string>
     <string name="ims_card_desc">读取自系统（需 Shizuku 委托权限），与「配置已应用」是两件事</string>
     <string name="ims_refresh">刷新</string>
-    <string name="ims_slot_fmt">${slot} · ${carrier}</string>
+    <string name="ims_slot_fmt">%1$s · %2$s</string>
     <string name="ims_no_sim">没有检测到 SIM 卡</string>
     <string name="ims_need_shizuku">需要 Shizuku 授权后才能读取 IMS 状态</string>
     <string name="diag_title">诊断信息</string>
