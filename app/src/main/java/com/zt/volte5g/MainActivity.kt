@@ -17,7 +17,11 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import android.content.ClipData
+import android.widget.TextView
+import android.content.ClipboardManager
 import androidx.core.view.ViewCompat
+import com.google.android.material.chip.Chip
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -55,6 +59,8 @@ class MainActivity : AppCompatActivity() {
     private var applying = false
     /** 渲染开关时屏蔽监听器，避免把值回写到别的 SIM 的配置 */
     private var rendering = false
+    /** 最近一次读到的 IMS 状态，供诊断信息复用（避免重复查询） */
+    private var lastImsStatus: List<ImsStatus> = emptyList()
 
     private lateinit var update: UpdateController
     private var pendingRelease: Updater.Release? = null
@@ -93,6 +99,9 @@ class MainActivity : AppCompatActivity() {
 
         updateShizukuStatus()
         updateStatusInfo()
+        bindImsPanel()
+        bindDiagnosticsRow()
+        refreshImsStatus()
     }
 
     /** 透明系统栏下必须自行避让，否则顶栏会被状态栏压住、底部按钮会贴到手势条 */
@@ -114,6 +123,8 @@ class MainActivity : AppCompatActivity() {
         // 从“安装未知应用”授权页返回时，自动继续安装
         update.installIfPermitted()
         maybeShowRecovery()
+        // 从系统设置开关飞行模式回来时，IMS 状态通常已经变了，顺手刷新一次
+        refreshImsStatus()
     }
 
     override fun onDestroy() {
@@ -489,16 +500,184 @@ class MainActivity : AppCompatActivity() {
         binding.btnHelp.setOnClickListener { showHelp() }
     }
 
-    /** 使用说明不再占据主屏，改为按需弹出 */
+    /** 使用说明：分「上手准备 / 故障排查」两页，关键路径高亮显示 */
     private fun showHelp() {
-        val message = getString(R.string.tips) + "\n\n" + getString(R.string.help_ims_note)
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.tips_title)
-            .setMessage(message)
-            .setPositiveButton(R.string.ok, null)
-            .setNeutralButton(R.string.goto_network_settings) { _, _ ->
+        HelpDialog.show(
+            activity = this,
+            onOpenNetworkSettings = {
                 runCatching { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
+            },
+            onOpenShizuku = { openShizukuApp() },
+        )
+    }
+
+    // ---------------------------------------------------------------------
+    // IMS 状态面板
+    // ---------------------------------------------------------------------
+
+    private fun bindImsPanel() {
+        binding.btnImsRefresh.setOnClickListener { refreshImsStatus(manual = true) }
+        // 状态胶囊：长按解释它到底在说什么，避免“已应用 = 已注册”的误读
+        binding.chipShizuku.setOnLongClickListener {
+            explain(R.string.explain_shizuku)
+            true
+        }
+        binding.chipConfig.setOnLongClickListener {
+            explain(R.string.explain_config)
+            true
+        }
+        binding.chipPersistent.setOnLongClickListener {
+            explain(R.string.explain_persistent)
+            true
+        }
+        binding.chipLastApply.setOnLongClickListener {
+            explain(R.string.explain_last_apply)
+            true
+        }
+    }
+
+    private fun explain(textRes: Int) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.explain_title)
+            .setMessage(textRes)
+            .setPositiveButton(R.string.ok, null)
+            .show()
+    }
+
+    /**
+     * 读取每张 SIM 的 IMS 状态。
+     *
+     * 与「配置已应用」是两件事：前者是系统里真实的 IMS 注册结果，
+     * 后者只代表覆写写进去了。读不到权限就显示原因，不显示“未注册”。
+     */
+    private fun refreshImsStatus(manual: Boolean = false) {
+        if (manual) binding.tvImsEmpty.setText(R.string.ims_need_shizuku)
+        ImsProbe.queryAsync(this) { statuses -> renderIms(statuses, manual) }
+    }
+
+    private fun renderIms(statuses: List<ImsStatus>, manual: Boolean) {
+        lastImsStatus = statuses
+        val container = binding.imsList
+        container.removeAllViews()
+        binding.tvImsEmpty.isVisible = statuses.isEmpty()
+        if (statuses.isEmpty()) {
+            binding.tvImsEmpty.setText(R.string.ims_no_sim)
+            return
+        }
+        val inflater = layoutInflater
+        statuses.forEach { status ->
+            val row = com.zt.volte5g.databinding.RowImsBinding.inflate(inflater, container, false)
+            row.chipImsState.text = status.summary()
+            paintChip(row.chipImsState, toneOf(status))
+
+            val carrier = status.carrierName?.takeIf { it.isNotBlank() } ?: "未知运营商"
+            row.tvImsSim.text = getString(R.string.ims_slot_fmt, "SIM ${status.slotIndex + 1}", carrier)
+
+            row.chipImsVolte.text = "VoLTE ${Diagnostics.capabilityText(status.volte)}"
+            row.chipImsVonr.text = "VoNR ${Diagnostics.capabilityText(status.vonr)}"
+            row.chipImsVowifi.text = "VoWiFi ${Diagnostics.capabilityText(status.vowifi)}"
+            paintChip(row.chipImsVolte, toneOf(status.volte))
+            paintChip(row.chipImsVonr, toneOf(status.vonr))
+            paintChip(row.chipImsVowifi, toneOf(status.vowifi))
+
+            // 读不到时的原因要能被看到，否则用户只会看到“无权限”四个字
+            status.detail?.let { detail ->
+                row.chipImsState.setOnClickListener {
+                    MaterialAlertDialogBuilder(this)
+                        .setTitle(R.string.ims_card_title)
+                        .setMessage(status.summary() + "\n\n" + detail)
+                        .setPositiveButton(R.string.ok, null)
+                        .show()
+                }
             }
+            container.addView(row.root)
+        }
+    }
+
+    private fun toneOf(status: ImsStatus): Tone = when (status.registration) {
+        ImsRegistration.REGISTERED -> Tone.OK
+        ImsRegistration.REGISTERING -> Tone.WARN
+        ImsRegistration.NOT_REGISTERED -> Tone.WARN
+        ImsRegistration.UNSUPPORTED -> Tone.IDLE
+        ImsRegistration.PERMISSION_DENIED -> Tone.IDLE
+        ImsRegistration.TIMEOUT -> Tone.WARN
+        ImsRegistration.ERROR -> Tone.ERROR
+    }
+
+    private fun toneOf(capability: Capability): Tone = when (capability) {
+        Capability.AVAILABLE -> Tone.OK
+        Capability.UNAVAILABLE -> Tone.IDLE
+        Capability.UNKNOWN -> Tone.IDLE
+    }
+
+    // ---------------------------------------------------------------------
+    // 诊断信息
+    // ---------------------------------------------------------------------
+
+    private fun bindDiagnosticsRow() {
+        bindChoiceRow(binding.rowDiagnostics, R.string.diag_title, R.string.diag_desc)
+        binding.rowDiagnostics.tvValue.text = ""
+        binding.rowDiagnostics.root.setOnClickListener { showDiagnostics() }
+    }
+
+    private fun buildDiagnosticReport(): String {
+        val sys = SystemCompat.describe(this)
+        val header = listOf(
+            "app = ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+            "device = ${Build.MODEL} / ${Build.DEVICE}",
+            "android = ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+            "build = ${Build.DISPLAY}",
+            "patch = ${Build.VERSION.SECURITY_PATCH}",
+            "delegate = ${sys.delegateVariant.label}",
+            "tier = ${sys.tier}",
+        )
+        val applied = listOf(
+            "last_apply_at = ${prefs.getLong(Prefs.LAST_APPLY_AT, 0L)}",
+            "ok = ${prefs.getBoolean(Prefs.LAST_APPLY_OK, false)}",
+            "result = ${prefs.getInt(Prefs.LAST_APPLY_SUCCEEDED, 0)}/${prefs.getInt(Prefs.LAST_APPLY_TOTAL, 0)}",
+            "persistent = ${prefs.getBoolean(Prefs.LAST_APPLY_PERSISTENT, false)}",
+            "error = ${prefs.getString(Prefs.LAST_APPLY_ERROR, null)}",
+        )
+        val ims = lastImsStatus
+        // 实际写入的键值：从系统读回，能证明“到底写进去没有”
+        val entries = runCatching {
+            val cm = getSystemService(android.telephony.CarrierConfigManager::class.java)
+            val subId = activeSimInfosForSlots().map { it.second }.firstOrNull()
+            val bundle = if (cm != null && subId != null) cm.getConfigForSubId(subId) else null
+            bundle?.keySet()?.sorted()?.map { key ->
+                key to runCatching { bundle.getString(key) ?: bundle.get(key)?.toString() }.getOrNull()
+            } ?: emptyList()
+        }.getOrDefault(emptyList())
+        return Diagnostics.build(header, applied, ims, entries)
+    }
+
+    private fun showDiagnostics() {
+        val report = buildDiagnosticReport()
+        val body = TextView(this).apply {
+            text = report
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            textSize = 12f
+            setPadding(48, 32, 48, 16)
+        }
+        val scroll = androidx.core.widget.NestedScrollView(this).apply { addView(body) }
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.diag_title)
+            .setView(scroll)
+            .setPositiveButton(R.string.diag_copy) { _, _ ->
+                val clipboard = getSystemService(ClipboardManager::class.java)
+                clipboard?.setPrimaryClip(ClipData.newPlainText(getString(R.string.diag_title), report))
+                showSnack(getString(R.string.diag_copied))
+            }
+            .setNeutralButton(R.string.diag_share) { _, _ ->
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, report)
+                }
+                runCatching { startActivity(Intent.createChooser(share, getString(R.string.diag_title))) }
+            }
+            .setNegativeButton(R.string.cancel, null)
             .show()
     }
 
@@ -731,6 +910,8 @@ class MainActivity : AppCompatActivity() {
             appliedSystem = appliedSystem,
             currentSystem = Build.DISPLAY ?: "",
             configStale = runCatching { ShizukuProvider.needOverride(this) }.getOrDefault(false),
+            appliedPatch = prefs.getString(Prefs.LAST_APPLIED_PATCH, "").orEmpty(),
+            currentPatch = Build.VERSION.SECURITY_PATCH.orEmpty(),
         )
         val lastPrompted = prefs.getLong(Prefs.RECOVERY_PROMPTED_AT, 0L)
         if (!RecoveryDecider.shouldPrompt(signal, lastPrompted, System.currentTimeMillis())) return
@@ -927,6 +1108,7 @@ class MainActivity : AppCompatActivity() {
             // 记下成功应用时的系统构建号：日后 OTA 后可据此提示“覆写已丢失，请重新应用”
             prefs.edit()
                 .putString(Prefs.LAST_APPLIED_SYSTEM, Build.DISPLAY ?: "")
+                .putString(Prefs.LAST_APPLIED_PATCH, Build.VERSION.SECURITY_PATCH.orEmpty())
                 .apply()
             val detail = getString(
                 R.string.apply_result_detail,

@@ -169,6 +169,36 @@
     <string name="tile_nr_label_fmt">5G：%1$s</string>
     <string name="tile_nr_default_label">5G 组网模式</string>
 
+    <!-- 帮助弹窗分页与 IMS 面板、诊断 -->
+    <string name="explain_title">这是什么意思？</string>
+    <string name="explain_shizuku">Shizuku 是本应用的权限来源：它通过无线调试启动，把 shell 级权限借给本应用，用于写入运营商配置。
+
+「已就绪」= 服务在运行且已授权；「未授权」= 去 Shizuku 里允许本应用；「未运行」= 服务没启动。</string>
+    <string name="explain_config">这一项说明「运营商配置覆写是否写进了系统」，不是「网络是否注册成功」。
+
+写入后本应用会回读关键键值校验；真正的 IMS 注册结果看「IMS 状态」卡片。</string>
+    <string name="explain_persistent">持久化表示覆写能否在重启后保留。
+
+最新安全补丁的 Android 上这条路径被封堵，只能非持久化：重启或系统更新后需重新应用（Shizuku 重连时会自动补写）。</string>
+    <string name="explain_last_apply">上一次点「应用配置」时系统返回的真实结果：成功几张 SIM、是否持久化、权限委托清理是否正常。
+
+失败原因会保留在这里，可在高级功能中复制诊断信息。</string>
+    <string name="help_tab_setup">上手准备</string>
+    <string name="help_tab_troubleshoot">故障排查</string>
+    <string name="ims_card_title">IMS 状态</string>
+    <string name="ims_card_desc">读取自系统（需 Shizuku 委托权限），与「配置已应用」是两件事</string>
+    <string name="ims_refresh">刷新</string>
+    <string name="ims_slot_fmt">${slot} · ${carrier}</string>
+    <string name="ims_no_sim">没有检测到 SIM 卡</string>
+    <string name="ims_need_shizuku">需要 Shizuku 授权后才能读取 IMS 状态</string>
+    <string name="diag_title">诊断信息</string>
+    <string name="diag_desc">查看实际写入的运营商配置键值与 IMS 状态（已脱敏）</string>
+    <string name="diag_open">打开诊断信息</string>
+    <string name="diag_copy">复制</string>
+    <string name="diag_copied">已复制到剪贴板（敏感字段已打码）</string>
+    <string name="diag_share">分享</string>
+    <string name="diag_empty">暂无诊断数据，请先应用一次配置或刷新 IMS 状态</string>
+
     <!-- 说明 -->
     <string name="tips">
         • 需要先安装并启动 Shizuku（无线调试启动即可，无需 Root），建议 13.6 以上版本。\n

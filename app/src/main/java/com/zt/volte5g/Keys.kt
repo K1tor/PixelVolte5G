@@ -80,6 +80,8 @@ object Prefs {
     // ---- 环境感知：上次成功应用时的系统指纹与恢复提示节流 ----
     /** 上次成功应用时的系统构建号；与当前不同说明经历了 OTA，需要重新应用 */
     const val LAST_APPLIED_SYSTEM = "last_applied_system"
+    /** 上次成功应用时的安全补丁级别 */
+    const val LAST_APPLIED_PATCH = "last_applied_patch"
     /** 上次弹出恢复引导的时间，避免每次回到前台都打扰 */
     const val RECOVERY_PROMPTED_AT = "recovery_prompted_at"
 }

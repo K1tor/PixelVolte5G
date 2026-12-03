@@ -43,6 +43,28 @@ class RecoveryDeciderTest {
     }
 
     @Test
+    fun securityPatchBumpAloneCountsAsSystemUpdate() {
+        // 构建号没变、只有安全补丁变了，也要提示重新应用
+        assertEquals(
+            RecoverySignal.SYSTEM_UPDATED,
+            RecoveryDecider.decide(
+                shizukuAlive = true,
+                shizukuGranted = true,
+                appliedSystem = "SAME",
+                currentSystem = "SAME",
+                configStale = false,
+                appliedPatch = "2026-10-05",
+                currentPatch = "2026-11-05",
+            ),
+        )
+        // 两边都缺补丁号时不应误报
+        assertEquals(
+            RecoverySignal.NONE,
+            RecoveryDecider.decide(true, true, "SAME", "SAME", false, "", ""),
+        )
+    }
+
+    @Test
     fun staleConfigNeedsReapply() {
         assertEquals(
             RecoverySignal.REAPPLY_NEEDED,

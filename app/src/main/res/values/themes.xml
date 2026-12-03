@@ -7,6 +7,27 @@
         <item name="android:windowLightStatusBar">?attr/isLightTheme</item>
         <item name="android:windowLightNavigationBar">?attr/isLightTheme</item>
         <item name="materialCardViewStyle">@style/Widget.Volte5G.Card</item>
+        <!-- 弹窗与主屏卡片同口径：同圆角、同表面容器色，跟随动态取色 -->
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.Volte5G.Dialog</item>
+        <item name="android:windowBackground">?attr/colorSurface</item>
+    </style>
+
+    <!-- 弹窗：与卡片一致的 20dp 圆角与 surfaceContainerHigh 底 -->
+    <style name="ThemeOverlay.Volte5G.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="alertDialogStyle">@style/MaterialAlertDialog.Volte5G</item>
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearance.Volte5G.Dialog</item>
+        <item name="colorSurface">?attr/colorSurfaceContainerHigh</item>
+    </style>
+
+    <style name="MaterialAlertDialog.Volte5G" parent="MaterialAlertDialog.Material3">
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearance.Volte5G.Dialog</item>
+        <item name="backgroundInsetStart">20dp</item>
+        <item name="backgroundInsetEnd">20dp</item>
+    </style>
+
+    <style name="ShapeAppearance.Volte5G.Dialog" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">20dp</item>
     </style>
 
     <!-- 卡片：与系统设置一致的“扁平 + 细描边”观感，弱化阴影 -->

@@ -34,6 +34,8 @@ object RecoveryDecider {
         appliedSystem: String,
         currentSystem: String,
         configStale: Boolean,
+        appliedPatch: String = "",
+        currentPatch: String = "",
     ): RecoverySignal {
         // 从未成功应用过：这是首次使用，不该弹“恢复”提示
         val everApplied = appliedSystem.isNotBlank()
@@ -41,7 +43,10 @@ object RecoveryDecider {
             !everApplied -> RecoverySignal.NONE
             !shizukuAlive -> RecoverySignal.SHIZUKU_NOT_RUNNING
             !shizukuGranted -> RecoverySignal.SHIZUKU_NOT_GRANTED
+            // 系统构建号或安全补丁变了，都视为经历过 OTA：非持久化覆写会丢
             appliedSystem != currentSystem -> RecoverySignal.SYSTEM_UPDATED
+            appliedPatch.isNotBlank() && currentPatch.isNotBlank() &&
+                appliedPatch != currentPatch -> RecoverySignal.SYSTEM_UPDATED
             configStale -> RecoverySignal.REAPPLY_NEEDED
             else -> RecoverySignal.NONE
         }

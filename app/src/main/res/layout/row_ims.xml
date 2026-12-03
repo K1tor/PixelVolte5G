@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- IMS 状态行：卡槽 + 运营商 + 注册结论，扩展开关/能力标签 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingTop="6dp"
+    android:paddingBottom="6dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:baselineAligned="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <com.google.android.material.chip.Chip
+            android:id="@+id/chip_ims_state"
+            style="@style/Widget.Volte5G.StatusChip"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            app:chipIcon="@drawable/ic_status_dot"
+            app:chipIconVisible="true"
+            tools:text="IMS 已注册" />
+
+        <TextView
+            android:id="@+id/tv_ims_sim"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:textColor="?android:attr/textColorSecondary"
+            tools:text="SIM 1 · CMCC" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:orientation="horizontal">
+
+        <com.google.android.material.chip.Chip
+            android:id="@+id/chip_ims_volte"
+            style="@style/Widget.Volte5G.StatusChip"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            tools:text="VoLTE 可用" />
+
+        <com.google.android.material.chip.Chip
+            android:id="@+id/chip_ims_vonr"
+            style="@style/Widget.Volte5G.StatusChip"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            tools:text="VoNR 未知" />
+
+        <com.google.android.material.chip.Chip
+            android:id="@+id/chip_ims_vowifi"
+            style="@style/Widget.Volte5G.StatusChip"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            tools:text="VoWiFi 未知" />
+    </LinearLayout>
+</LinearLayout>
